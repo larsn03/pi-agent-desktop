@@ -71,6 +71,12 @@ test("the rpm release workflow is manual-only and builds through the overlay", (
   assert.match(workflow, /find src-tauri\/target -type f -name '\*\.rpm'/);
   assert.match(workflow, /rpm -qpR/);
   assert.match(workflow, /\/resources\/server\/server\.js/);
+  // A missing secret arrives as an empty TAURI_SIGNING_RPM_KEY, which Tauri
+  // parses as an armored key and fails on — after the whole release build.
+  assert.match(
+    workflow,
+    /unset TAURI_SIGNING_RPM_KEY TAURI_SIGNING_RPM_KEY_PASSPHRASE/,
+  );
   // Upstream's guard refuses a version that abcwyc/pi-agent-desktop already
   // released, and this fork releases exactly that version — see the workflow
   // comment for why it is skipped. Match the executed command, not the prose.

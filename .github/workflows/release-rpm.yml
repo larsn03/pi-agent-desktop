@@ -85,12 +85,21 @@ jobs:
 
       - name: Build the RPM
         env:
-          # Optional: set both secrets to ship a GPG-signed rpm, which is what
-          # lets `dnf install` run without --nogpgcheck. Unsigned is fine for a
-          # local install; rpm-rs signs in the same pass that writes the package.
+          # Optional: set both secrets to ship a GPG-signed rpm. Unsigned is
+          # fine — dnf does not check packages named on the command line.
           TAURI_SIGNING_RPM_KEY: ${{ secrets.TAURI_SIGNING_RPM_KEY }}
           TAURI_SIGNING_RPM_KEY_PASSPHRASE: ${{ secrets.TAURI_SIGNING_RPM_KEY_PASSPHRASE }}
-        run: npx tauri build --target "$RPM_TARGET" --bundles rpm --config src-tauri/tauri.rpm.conf.json
+        run: |
+          set -euo pipefail
+          # An unset secret reaches the job as an *empty* variable, and Tauri
+          # only asks whether TAURI_SIGNING_RPM_KEY exists — it then tries to
+          # read "" as an armored key and dies with "failed to parse bytes as
+          # ascii armored key" after the whole release build. Drop the pair
+          # when the secret is missing so the package is simply unsigned.
+          if [ -z "${TAURI_SIGNING_RPM_KEY:-}" ]; then
+            unset TAURI_SIGNING_RPM_KEY TAURI_SIGNING_RPM_KEY_PASSPHRASE
+          fi
+          npx tauri build --target "$RPM_TARGET" --bundles rpm --config src-tauri/tauri.rpm.conf.json
 
       - name: Check the package
         run: |
