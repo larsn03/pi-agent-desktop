@@ -43,6 +43,10 @@ const STARTER_CSS = `/* Pi Agent custom stylesheet.
  *   --font-display  headings
  *   --font-mono     code blocks and tool output
  *
+ * Shape variables used by the app:
+ *   --window-radius the desktop window's own corners (Linux) — 0 for square
+ *   --radius-xs/sm/md/lg/xl  badges, rows, buttons, panels, dialogs
+ *
  * Example:
  * :root {
  *   --font-ui: "Inter", "Segoe UI", -apple-system, sans-serif;

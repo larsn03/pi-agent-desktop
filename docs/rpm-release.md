@@ -134,6 +134,28 @@ original author's changelog plus the install line.
 
 Version comes from `src-tauri/pi-agent-desktop-package.json`, like upstream.
 
+### Republishing the same version
+
+A fork-only fix (a packaging or shell change that does not touch upstream's
+version) still has to ship as the same `0.8.8-1`: the version is the version the
+author released, and inventing `0.8.9` here would put this fork ahead of the
+upstream tag it will merge next. The workflow then re-uploads its assets over the
+existing `v<version>` release (`--clobber`), so move the tag to the new commit
+first, otherwise the release keeps pointing at the old build:
+
+```bash
+git tag -f "v$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version")"
+git push -f origin "v$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version')"
+```
+
+Two consequences worth knowing. The workflow writes the release body only when
+the release does not exist yet, so a fork-only change is not announced — edit
+the body with `gh release edit v<version> --notes-file …`. And the installed
+NEVRA does not change, so `dnf install` on the same file says the package is
+already installed: an over-the-top update is
+`sudo dnf reinstall ./pi-agent-0.8.8-1.x86_64.rpm` (or `dnf upgrade
+--refresh` once a higher version exists).
+
 Upstream's `npm run release:verify` is skipped in this workflow on purpose: its
 last check demands a version *newer* than the latest release of
 `abcwyc/pi-agent-desktop`, and this fork ships exactly the version he just

@@ -1118,6 +1118,10 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  /* The desktop window's own silhouette (Linux Wayland, see
+     src-tauri/src/shell/window.rs). Kept apart from --radius-*: it rounds the
+     shell, not a control, and custom.css can retune it on its own. */
+  --window-radius: 12px;
   /* Control heights: sm = inline and dense actions, md = toolbar chips and
      settings buttons, lg = primary actions and inputs. Coarse pointers lift
      targets to 44px separately. */
@@ -9497,6 +9501,58 @@ html.native-vibrancy .app-sidebar {
   html.native-vibrancy .app-sidebar {
     background: var(--bg-panel) !important;
   }
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Linux rounded window                                                       */
+/* -------------------------------------------------------------------------- */
+
+/* A frameless GTK surface is a plain rectangle: mutter rounds only windows
+   that use client-side decorations, and this one draws its own title bar. On
+   Wayland the Tauri shell therefore makes the window transparent and adds
+   `native-rounded-window` to <html>, and the page paints the round surface so
+   the desktop shows through the corners (src-tauri/src/shell/window.rs).
+   `.app-shell` is the whole viewport and already clips, so the radius cuts the
+   four corner arcs and nothing else; X11 never gets the class and stays a
+   square opaque window. */
+html.native-rounded-window,
+html.native-rounded-window body {
+  background: transparent;
+}
+
+html.native-rounded-window .app-shell {
+  border-radius: var(--window-radius);
+}
+
+/* A full-window backdrop is fixed, so it escapes that clip and would fill the
+   corners with its dim again. It covers the same rectangle as the shell, so it
+   gets the same corners. */
+html.native-rounded-window :is(
+  .settings-dialog-backdrop,
+  .project-trust-backdrop,
+  .scheduled-dialog-backdrop,
+  .project-picker-modal-overlay,
+  .shortcut-help-backdrop,
+  .config-panel-root.is-modal,
+  .image-preview-dialog
+) {
+  border-radius: var(--window-radius);
+}
+
+/* Maximized there is no corner left to round: the notches would only expose
+   the top bar or the wallpaper. WindowControls publishes the state on <html>. */
+html.native-rounded-window.window-maximized .app-shell,
+html.native-rounded-window.window-maximized :is(
+  .settings-dialog-backdrop,
+  .project-trust-backdrop,
+  .scheduled-dialog-backdrop,
+  .project-picker-modal-overlay,
+  .shortcut-help-backdrop,
+  .config-panel-root.is-modal,
+  .image-preview-dialog
+) {
+  border-radius: 0;
 }
 
 

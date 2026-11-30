@@ -147,6 +147,21 @@ pub fn build_window(app: &tauri::AppHandle, app_url: Url) -> tauri::Result<Webvi
         builder = builder.decorations(false);
     }
 
+    // Rounded window corners on Wayland. mutter rounds and shadows a window
+    // only while it uses client-side decorations, and this one draws its own
+    // title bar, so a frameless WebKitGTK surface ends in a 90° corner. Make
+    // the window transparent instead and let native-theme.css paint the round
+    // surface: `native-rounded-window` is the switch the stylesheet waits for,
+    // which keeps the X11 window square and opaque, where a transparent corner
+    // without a compositor shows garbage and the native background colour is
+    // what avoids a flash before the first paint.
+    #[cfg(target_os = "linux")]
+    if is_wayland() {
+        builder = builder
+            .transparent(true)
+            .initialization_script(ROUNDED_WINDOW_MARKER_SCRIPT);
+    }
+
     let window = builder.build()?;
     desktop_log(
         app,
@@ -165,6 +180,13 @@ pub fn build_window(app: &tauri::AppHandle, app_url: Url) -> tauri::Result<Webvi
 
     Ok(window)
 }
+
+/// Switches native-theme.css to the rounded, transparent-corner window. The
+/// page has to cooperate: only `.app-shell` is opaque, so the four corner
+/// pixels belong to the compositor. See `build_window`.
+#[cfg(target_os = "linux")]
+const ROUNDED_WINDOW_MARKER_SCRIPT: &str =
+    r#"(function(){try{document.documentElement.classList.add("native-rounded-window");}catch(e){}})();"#;
 
 const DESKTOP_MARKER_SCRIPT: &str =
     r#"(function(){try{document.documentElement.classList.add("native-desktop");}catch(e){}})();"#;

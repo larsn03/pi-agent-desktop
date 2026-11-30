@@ -28,7 +28,14 @@ export function WindowControls() {
   useEffect(() => {
     if (!isTauriDesktop() || !drawsOwnControls) return;
 
-    const refresh = () => { void isWindowMaximized().then(setMaximized); };
+    const refresh = () => {
+      void isWindowMaximized().then((value) => {
+        setMaximized(value);
+        // The rounded-corner styling keys off this: a maximized window has no
+        // corner left to round (native-theme.css, `native-rounded-window`).
+        document.documentElement.classList.toggle("window-maximized", value);
+      });
+    };
     refresh();
     window.addEventListener("resize", refresh);
     return () => window.removeEventListener("resize", refresh);
