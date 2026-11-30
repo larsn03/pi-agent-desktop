@@ -1,0 +1,159 @@
+# The RPM release (this fork)
+
+This fork is the **RPM distribution** of [abcwyc/pi-agent-desktop](https://github.com/abcwyc/pi-agent-desktop).
+It adds packaging only: the app, its features and its version come from the
+original author, and the fork's `main` is kept mergeable with his tree.
+
+Nothing upstream is edited to get the package. Everything here is a new file, so
+`git merge upstream/main` stays clean:
+
+| File | Role |
+| --- | --- |
+| `src-tauri/tauri.rpm.conf.json` | Tauri config overlay: rpm target, Fedora requires, no updater artifacts |
+| `.github/workflows/release-rpm.yml` | Builds the rpm and publishes it as a GitHub Release |
+| `scripts/rpm-release.test.mjs` | Keeps the overlay in step with upstream's Linux bundle settings |
+| `docs/rpm-release.md` | This note |
+
+`tauri.conf.json` and `tauri.linux.conf.json` stay byte-identical to upstream —
+the overlay is passed with `tauri build --config`, which merges last and wins.
+`npm test` fails if upstream changes the Linux payload (`bundle.resources`,
+`bundle.icon`) and the overlay stops matching it, because an rpm that ships a
+payload the launcher expects differently breaks on the user's machine, not in CI.
+
+## Install on Fedora / RHEL
+
+```bash
+sudo dnf install \
+  "https://github.com/larsn03/pi-agent-desktop/releases/latest/download/pi-agent-latest.x86_64.rpm"
+```
+
+Launch with `pi-agent-desktop` (also in the application menu as “Pi Agent”).
+
+Upgrade with the same command, or after downloading a file:
+
+```bash
+sudo dnf upgrade pi-agent            # once any local install exists
+sudo rpm -Uvh pi-agent-*.x86_64.rpm
+```
+
+The package is named `pi-agent`; the payload is ~200 MB installed (55 MB
+downloaded) because it carries its own Node runtime and the packaged Next.js
+server:
+
+```
+/usr/bin/pi-agent-desktop                       launcher
+/usr/lib/Pi Agent/resources/server/             packaged Next.js server
+/usr/lib/Pi Agent/resources/node/node           the Node it runs on
+/usr/share/applications/Pi Agent.desktop        menu entry
+/usr/share/icons/hicolor/*/apps/pi-agent-desktop.png
+```
+
+No key import and no `--nogpgcheck` are needed: `dnf` does not check signatures
+of packages named on the command line (`localpkg_gpgcheck` defaults to false,
+and `/etc/dnf/dnf.conf` here does not set it). Set the
+`TAURI_SIGNING_RPM_KEY` and `TAURI_SIGNING_RPM_KEY_PASSPHRASE` secrets in
+Settings › Secrets and Actions if you want an OpenPGP-signed package for hosts
+that do turn `localpkg_gpgcheck` on.
+
+Requires are declared by **soname** (`libwebkit2gtk-4.1.so.0()(64bit)`,
+`libgtk-3.so.0()(64bit)`, `libayatana-appindicator3.so.1()(64bit)`,
+`librsvg-2.so.2()(64bit)`, `hicolor-icon-theme`) rather than by package name,
+because Fedora renamed its runtime packages (`webkit2gtk4.1` → `webkit2gtk4.1-0`)
+— soname requires resolve on every Fedora and RHEL release that has the library.
+
+## Updating
+
+The in-app updater is **off** in this fork, on purpose:
+
+- the updater plugin is only registered when the public key is compiled in
+  (`option_env!("PI_AGENT_DESKTOP_UPDATER_PUBLIC_KEY")` in `src-tauri/src/lib.rs`),
+  and the fork has no `TAURI_SIGNING_PRIVATE_KEY` to sign an update payload with,
+  and
+- `bundle.createUpdaterArtifacts` is `false` in the overlay, so no `.sig` and no
+  `latest.json` are published next to the rpm.
+
+Settings › General › Version & Updates still reports the upstream version and
+links to the release; `dnf` is what actually updates the package.
+
+In-app updates *are* possible later: `tauri-plugin-updater` ≥ 2.11 installs
+`.rpm` payloads, and Tauri 2.12 treats an rpm as a self-contained updater
+artifact. Doing it needs a key pair of this fork (`npx tauri signer generate`),
+the `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_UPDATER_PUBLIC_KEY` secrets, and
+`createUpdaterArtifacts: true` in the overlay — the install step then runs
+through the system package manager and asks for authorization.
+
+## Building it yourself
+
+On Fedora (the packages below are the build-time equivalents of what upstream's
+Linux CI installs with apt):
+
+```bash
+sudo dnf install rpm-build binutils gcc make \
+  webkit2gtk4.1-devel gtk3-devel libayatana-appindicator-gtk3-devel librsvg2-devel \
+  openssl-devel glib2-devel
+npm ci
+npm run desktop:prepare
+npx tauri build --target x86_64-unknown-linux-gnu --bundles rpm \
+  --config src-tauri/tauri.rpm.conf.json
+```
+
+Output: `src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/rpm/`.
+Tauri names the file after the product name, which contains a space
+(`Pi Agent-0.8.8-1.x86_64.rpm`); the workflow renames it to
+`pi-agent-<version>-1.x86_64.rpm`.
+
+Checked on Fedora 45 with this tree: `rpm -qpi` reports `pi-agent 0.8.8-1`,
+License `MIT`; every require resolves (`webkit2gtk4.1-0`, `gtk3-0`,
+`libayatana-appindicator-gtk3-0`, `librsvg2-0`, `hicolor-icon-theme`); and
+`dnf install --assumeno ./pi-agent-0.8.8-1.x86_64.rpm` plans a clean
+single-package transaction.
+
+**Homebrew trap:** if `pkg-config` comes from Homebrew, its default search path
+excludes `/usr/lib64/pkgconfig`, so `webkit2gtk-4.1` looks missing although
+`webkit2gtk4.1-devel` is installed. Prefix the build with
+`PKG_CONFIG_PATH=/usr/lib64/pkgconfig` (plus the directory of any `-devel`
+package kept out of the system, e.g.
+`PKG_CONFIG_PATH=<sysroot>/usr/lib/pkgconfig:/usr/lib64/pkgconfig LIBRARY_PATH=<sysroot>/usr/lib`).
+
+## Publishing a release
+
+Actions › **Publish RPM release** › Run workflow, on the commit that should ship.
+The job builds the rpm, verifies the payload (launcher, desktop entry, icons,
+packaged server, bundled Node, component manifest) and then creates or updates
+the `v<version>` release with:
+
+```
+pi-agent-<version>-1.x86_64.rpm     the package
+pi-agent-latest.x86_64.rpm          same file, stable name for …/releases/latest/download/
+component-versions.json             the bundled pi / pi-web versions
+```
+
+The release notes are copied from the same tag in `UPSTREAM_REPOSITORY`
+(editable at the top of the workflow), so the fork's release carries the
+original author's changelog plus the install line.
+
+Version comes from `src-tauri/pi-agent-desktop-package.json`, like upstream.
+
+## The other release workflows stay off
+
+`release.yml` (DMG + NSIS + deb), `publish.yml`, `release-add-intel-mac.yml` and
+`component-updates.yml` are disabled in this fork's Actions settings — their
+*content* is untouched, so upstream merges stay clean, and re-enabling is a
+button, not a patch:
+
+```bash
+gh api -X PUT repos/larsn03/pi-agent-desktop/actions/workflows/release.yml/enable
+gh api -X PUT repos/larsn03/pi-agent-desktop/actions/workflows/<name>.yml/disable
+```
+
+## Pulling the original author's patches
+
+```bash
+git fetch upstream --tags
+git merge upstream/main          # or: git rebase upstream/main
+git push origin main
+```
+
+Then run **Publish RPM release** again. If he adds a Linux resource,
+`scripts/rpm-release.test.mjs` fails until `src-tauri/tauri.rpm.conf.json`
+carries it too — that is the one place this fork has to follow him by hand.

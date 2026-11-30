@@ -1,0 +1,162 @@
+# This fork is the RPM distribution of the app: it publishes only the Fedora /
+# RHEL package. The upstream matrix (DMG, NSIS, deb) stays in the source repo,
+# whose workflows are disabled here (Settings › Actions), so a merge of the
+# original author's patches can never publish a second kind of installer.
+#
+# The bundle settings live in src-tauri/tauri.rpm.conf.json, passed with
+# `--config`, so tauri.conf.json and tauri.linux.conf.json stay byte-identical
+# to upstream and merge cleanly. scripts/rpm-release.test.mjs keeps the overlay
+# in step with the upstream Linux resource list.
+name: Publish RPM release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rpm-release
+  cancel-in-progress: false
+
+env:
+  # Where the app itself (and its release notes) come from.
+  UPSTREAM_REPOSITORY: abcwyc/pi-agent-desktop
+  RPM_TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  rpm:
+    # Built on Ubuntu like upstream's deb job: Tauri writes the RPM with the
+    # rpm-rs crate (no rpmbuild), and the payload is linked by soname, so the
+    # package installs on Fedora / RHEL from the requires listed in the overlay.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out pi-agent-desktop
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.RPM_TARGET }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libayatana-appindicator3-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            rpm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify bundled component releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          npm run release:manifest
+          npm run release:verify
+
+      - name: Prepare packaged Next.js server
+        env:
+          # Fail-closed assertion that the developer's own ~/.pi never rides
+          # into the shipped payload (see scripts/prepare-desktop.mjs).
+          PAYLOAD_CANARY: "1"
+        run: npm run desktop:prepare
+
+      - name: Build the RPM
+        env:
+          # Optional: set both secrets to ship a GPG-signed rpm, which is what
+          # lets `dnf install` run without --nogpgcheck. Unsigned is fine for a
+          # local install; rpm-rs signs in the same pass that writes the package.
+          TAURI_SIGNING_RPM_KEY: ${{ secrets.TAURI_SIGNING_RPM_KEY }}
+          TAURI_SIGNING_RPM_KEY_PASSPHRASE: ${{ secrets.TAURI_SIGNING_RPM_KEY_PASSPHRASE }}
+        run: npx tauri build --target "$RPM_TARGET" --bundles rpm --config src-tauri/tauri.rpm.conf.json
+
+      - name: Check the package
+        run: |
+          set -euo pipefail
+          # Tauri names the file after the product name, which contains a space
+          # ("Pi Agent-0.8.8-1.x86_64.rpm"), so locate it instead of spelling it.
+          rpm_path="$(find src-tauri/target -type f -name '*.rpm' -path '*/bundle/rpm/*' -print -quit)"
+          test -n "$rpm_path" || { echo "no rpm produced" >&2; exit 1; }
+          rpm -qpi "$rpm_path"
+          echo "--- requires ---"
+          rpm -qpR "$rpm_path"
+          echo "--- payload ---"
+          files="$(rpm -qpl "$rpm_path")"
+          grep -Fxq '/usr/bin/pi-agent-desktop' <<<"$files" || {
+            echo "package has no /usr/bin/pi-agent-desktop launcher" >&2; exit 1; }
+          grep -q '/usr/share/applications/.*\.desktop' <<<"$files" || {
+            echo "package has no desktop entry" >&2; exit 1; }
+          grep -q '/usr/share/icons/hicolor/.*/apps/pi-agent-desktop\.png' <<<"$files" || {
+            echo "package has no icons" >&2; exit 1; }
+          # The launcher resolves these through Tauri's resource_dir(), which is
+          # /usr/lib/<productName> for an rpm install.
+          grep -Fq '/resources/server/server.js' <<<"$files" || {
+            echo "package has no packaged Next.js server" >&2; exit 1; }
+          grep -Fq '/resources/node/node' <<<"$files" || {
+            echo "package has no bundled node runtime" >&2; exit 1; }
+          grep -Fq '/resources/component-versions.json' <<<"$files" || {
+            echo "package has no component manifest" >&2; exit 1; }
+          echo "RPM payload verified: $(du -h "$rpm_path" | cut -f1)"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version")"
+          tag="v$version"
+          rpm_path="$(find src-tauri/target -type f -name '*.rpm' -path '*/bundle/rpm/*' -print -quit)"
+          versioned="pi-agent-${version}-1.x86_64.rpm"
+          latest="pi-agent-latest.x86_64.rpm"
+          cp "$rpm_path" "$versioned"
+          cp "$rpm_path" "$latest"
+
+          notes="$(mktemp)"
+          {
+            echo "RPM build of pi-agent-desktop \`$version\` for Fedora / RHEL (\`dnf\`)."
+            echo
+            echo '```bash'
+            echo "sudo dnf install \"https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${versioned}\""
+            echo '```'
+            echo
+            echo "Launcher: \`pi-agent-desktop\`. The app is upstream's — this fork"
+            echo "only packages it as an RPM, so \`dnf\` is what updates it."
+            echo
+            upstream_body="$(gh release view "$tag" --repo "$UPSTREAM_REPOSITORY" --json body --jq .body 2>/dev/null || true)"
+            if [ -n "$upstream_body" ]; then
+              echo "## Release notes (${UPSTREAM_REPOSITORY})"
+              echo
+              echo "$upstream_body"
+            fi
+          } > "$notes"
+
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --title "pi-agent-desktop $version (RPM)" \
+              --notes-file "$notes" \
+              --target "$GITHUB_SHA"
+          fi
+          gh release upload "$tag" \
+            "$versioned" "$latest" \
+            src-tauri/resources/component-versions.json \
+            --clobber
+          # A prerelease is never served as "latest", and a re-run of this
+          # workflow must not leave a draft behind.
+          gh release edit "$tag" --draft=false --latest --prerelease=false
+          gh release view "$tag" --json tagName,assets --jq '"\(.tagName): \([.assets[].name] | join(", "))"'
