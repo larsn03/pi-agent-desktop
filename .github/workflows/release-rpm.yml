@@ -63,12 +63,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify bundled component releases
+      # `npm run release:verify` is deliberately not run here. Its last check
+      # demands that pi-agent-desktop's version be *newer* than the latest
+      # release of abcwyc/pi-agent-desktop, which is right for the author (he
+      # would reuse a tag) and always wrong here: this fork publishes the
+      # version he just released, so that guard fails on the very release that
+      # should ship. The pi / pi-web checks in that script are his release gate
+      # (release.yml); this fork inherits the versions he already shipped and
+      # only writes the manifest they belong in.
+      - name: Write the component manifest
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          npm run release:manifest
-          npm run release:verify
+        run: npm run release:manifest
 
       - name: Prepare packaged Next.js server
         env:

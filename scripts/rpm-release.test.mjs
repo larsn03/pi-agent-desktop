@@ -71,6 +71,11 @@ test("the rpm release workflow is manual-only and builds through the overlay", (
   assert.match(workflow, /find src-tauri\/target -type f -name '\*\.rpm'/);
   assert.match(workflow, /rpm -qpR/);
   assert.match(workflow, /\/resources\/server\/server\.js/);
+  // Upstream's guard refuses a version that abcwyc/pi-agent-desktop already
+  // released, and this fork releases exactly that version — see the workflow
+  // comment for why it is skipped. Match the executed command, not the prose.
+  assert.doesNotMatch(workflow, /npm run release:verify\s*$/m);
+  assert.match(workflow, /run: npm run release:manifest/);
 });
 
 test("this fork builds no other installer format", () => {

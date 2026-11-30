@@ -134,6 +134,14 @@ original author's changelog plus the install line.
 
 Version comes from `src-tauri/pi-agent-desktop-package.json`, like upstream.
 
+Upstream's `npm run release:verify` is skipped in this workflow on purpose: its
+last check demands a version *newer* than the latest release of
+`abcwyc/pi-agent-desktop`, and this fork ships exactly the version he just
+released, so the guard would fail every release that should ship. The `pi` and
+`pi-web` checks in that same script are his release gate (`release.yml`); this
+fork inherits the versions he already shipped, and writes the manifest those
+versions go into.
+
 ## The other release workflows stay off
 
 `release.yml` (DMG + NSIS + deb), `publish.yml`, `release-add-intel-mac.yml` and
