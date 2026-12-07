@@ -36,9 +36,9 @@ sudo dnf upgrade pi-agent            # once any local install exists
 sudo rpm -Uvh pi-agent-*.x86_64.rpm
 ```
 
-The package is named `pi-agent`; the payload is ~200 MB installed (55 MB
-downloaded) because it carries its own Node runtime and the packaged Next.js
-server:
+The package is named `pi-agent`; the payload is ~330 MB installed (98 MB
+downloaded, measured on the 0.8.8 and 0.8.9 builds) because it carries its own
+Node runtime and the packaged Next.js server:
 
 ```
 /usr/bin/pi-agent-desktop                       launcher
@@ -102,10 +102,13 @@ Tauri names the file after the product name, which contains a space
 (`Pi Agent-0.8.8-1.x86_64.rpm`); the workflow renames it to
 `pi-agent-<version>-1.x86_64.rpm`.
 
-Checked on Fedora 45 with this tree: `rpm -qpi` reports `pi-agent 0.8.8-1`,
-License `MIT`; every require resolves (`webkit2gtk4.1-0`, `gtk3-0`,
-`libayatana-appindicator-gtk3-0`, `librsvg2-0`, `hicolor-icon-theme`); and
-`dnf install --assumeno ./pi-agent-0.8.8-1.x86_64.rpm` plans a clean
+Checked on Fedora 45 against the published 0.8.9 asset: `rpm -qpi` reports
+`pi-agent 0.8.9-1`, License `MIT`, no signature; `rpm -qpR` lists each soname
+require twice (the overlay plus the libraries `rpm` detects itself) and every
+one of them resolves — `webkit2gtk4.1`, `gtk3`,
+`libayatana-appindicator-gtk3`, `librsvg2`, `hicolor-icon-theme`. The same
+checks on the 0.8.8 build also showed
+`dnf install --assumeno ./pi-agent-0.8.8-1.x86_64.rpm` planning a clean
 single-package transaction.
 
 **Homebrew trap:** if `pkg-config` comes from Homebrew, its default search path
