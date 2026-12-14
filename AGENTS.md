@@ -33,6 +33,15 @@ The end-to-end gate for the session runtime and event stream is `e2e/send-reply.
   running keeps working, which makes it look like a repo bug. `scripts/prepare-desktop.mjs`
   deletes both `__NEXT_PRIVATE_*` vars for this exact reason; do the same (or run from a
   normal terminal) before any `next build` / `npm run test:e2e`.
+- **Two host-environment tests fail when the suite runs inside the Pi desktop app's
+  shell.** The app exports `PI_DESKTOP_API_TOKEN`, and `isDesktopServer()` (`lib/host-env.ts`
+  → `lib/desktop-server-token.ts`) calls any process that holds it the packaged desktop
+  server. So the cases asserting that a *web* server keeps the user's own `HOSTNAME`,
+  `PORT` and `NODE_ENV` strip those variables instead: `lib/project-command-env.test.mjs`
+  "a web server keeps HOSTNAME" and `lib/terminal-manager.test.mjs` "web server shell keeps
+  the user's own PORT and NODE_ENV". They are not regressions — both files pass with the
+  markers removed:
+  `env -u PI_DESKTOP_API_TOKEN -u PI_DESKTOP_INSTANCE_ID -u PI_WEB_PARENT_PID -u HOSTNAME node --experimental-strip-types --test lib/project-command-env.test.mjs lib/terminal-manager.test.mjs`.
 - The `node` on `PATH` may not be the one the project runs on: the Pi app bundles its own
   runtime, while a dev server started from a terminal uses another install. Check with
   `ps -o command= -p $(lsof -nP -iTCP:30141 -sTCP:LISTEN -t)`.
