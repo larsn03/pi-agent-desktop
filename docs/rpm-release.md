@@ -203,6 +203,13 @@ git merge upstream/main          # or: git rebase upstream/main
 git push origin main
 ```
 
+His tags and ours no longer collide, because only ours carry the build suffix:
+`v0.9.4` is his release commit (fetched, and an ancestor of our history),
+`v0.9.4-0` is ours. The releases before the suffix — `v0.8.8`, `v0.8.9` — are
+fork commits under his names, so `git fetch upstream --tags` reports them as
+"would change existing tags" and skips them; that is expected, and moving one
+would rewrite a published release. From `v0.9.4-0` on the fetch stays clean.
+
 Then run **Publish RPM release** again. If he adds a Linux resource,
 `scripts/rpm-release.test.mjs` fails until `src-tauri/tauri.rpm.conf.json`
 carries it too — that is the one place this fork has to follow him by hand.
