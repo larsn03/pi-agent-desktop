@@ -36,9 +36,10 @@ sudo dnf upgrade pi-agent            # once any local install exists
 sudo rpm -Uvh pi-agent-*.x86_64.rpm
 ```
 
-The package is named `pi-agent`; the payload is ~330 MB installed (98 MB
-downloaded, measured on the 0.8.8 and 0.8.9 builds) because it carries its own
-Node runtime and the packaged Next.js server:
+The package is named `pi-agent`; the payload is ~310 MB installed (96 MB
+downloaded — measured on the 0.8.9 and 0.9.4 builds, and the number moves with
+the bundled pi) because it carries its own Node runtime and the packaged Next.js
+server:
 
 ```
 /usr/bin/pi-agent-desktop                       launcher
@@ -103,12 +104,16 @@ Tauri names the file after the product name, which contains a space
 `pi-agent-<version>-<build>.x86_64.rpm`, where `<build>` is
 `bundle.linux.rpm.release` in the overlay.
 
-Checked on Fedora 45 against the published 0.8.9 asset: `rpm -qpi` reports
-`pi-agent 0.8.9-1`, License `MIT`, no signature; `rpm -qpR` lists each soname
+Checked on Fedora 45 against the published `v0.9.4-0` asset: `rpm -qpi` reports
+`pi-agent 0.9.4-0`, License `MIT`, no signature; `rpm -qpR` lists each soname
 require twice (the overlay plus the libraries `rpm` detects itself) and every
 one of them resolves — `webkit2gtk4.1`, `gtk3`,
-`libayatana-appindicator-gtk3`, `librsvg2`, `hicolor-icon-theme`. The same
-checks on the 0.8.8 build also showed
+`libayatana-appindicator-gtk3`, `librsvg2`, `hicolor-icon-theme`. The stable
+`…/releases/latest/download/pi-agent-latest.x86_64.rpm` link points at it, and
+the release body carries his 0.9.4 notes — proof the workflow asked his repo
+for the un-suffixed `v0.9.4` instead of the tag this fork invented.
+The same checks on the older 0.8.8 build, which still shipped as `0.8.8-1`
+under the pre-build-number scheme, also showed
 `dnf install --assumeno ./pi-agent-0.8.8-1.x86_64.rpm` planning a clean
 single-package transaction.
 
