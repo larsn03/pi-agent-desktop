@@ -16,7 +16,7 @@
     ],
     "linux": {
       "rpm": {
-        "release": "1",
+        "release": "0",
         "depends": [
           "libwebkit2gtk-4.1.so.0()(64bit)",
           "libgtk-3.so.0()(64bit)",

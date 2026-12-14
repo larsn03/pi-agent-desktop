@@ -62,6 +62,50 @@ test("the rpm requires the shared libraries by soname, not by distro package nam
   }
 });
 
+test("the fork's build number is the rpm Release, and it starts at 0", () => {
+  // `0` is the first build this fork makes of the author's version, and the
+  // same number is the suffix of the GitHub tag (v0.9.4-0). A fork-only rework
+  // of that version then raises the Release to 1, which dnf reads as a real
+  // upgrade (0.9.4-0 -> 0.9.4-1) instead of "already installed". Keep it at 0
+  // for a fresh upstream version: 1 is the slot for the rework, and 0.9.4-0 is
+  // below every -1 build of the same version.
+  assert.equal(rpmConfig.bundle.linux.rpm.release, "0");
+});
+
+test("tag, asset name and package NEVRA all come out of that one value", () => {
+  // Three names for one build; a second place to spell the number is a place
+  // where they can disagree (an rpm whose file says -1 and whose NEVRA says -0
+  // cannot be upgraded by name).
+  assert.ok(
+    workflow.includes(
+      `rpm_release="$(node -p "require('./src-tauri/tauri.rpm.conf.json').bundle.linux.rpm.release")"`,
+    ),
+    "the workflow must read the build number from tauri.rpm.conf.json",
+  );
+  assert.match(workflow, /tag="v\$\{version\}-\$\{rpm_release\}"/);
+  assert.match(
+    workflow,
+    /versioned="pi-agent-\$\{version\}-\$\{rpm_release\}\.x86_64\.rpm"/,
+  );
+  assert.doesNotMatch(
+    workflow,
+    /pi-agent-\$\{version\}-[0-9]\.x86_64\.rpm/,
+    "a hard-coded release in the asset name drifts from the overlay",
+  );
+});
+
+test("the changelog is read from the author's un-suffixed tag", () => {
+  // v0.9.4-0 is this fork's own tag; his release is v0.9.4. Asking his repo for
+  // the suffixed one returns nothing, and the release body silently loses his
+  // notes while the workflow still reports success.
+  assert.match(workflow, /upstream_tag="v\$version"/);
+  assert.match(
+    workflow,
+    /gh release view "\$upstream_tag" --repo "\$UPSTREAM_REPOSITORY"/,
+  );
+  assert.doesNotMatch(workflow, /gh release view "\$tag" --repo "\$UPSTREAM_REPOSITORY"/);
+});
+
 test("the rpm release workflow is manual-only and builds through the overlay", () => {
   assert.match(workflow, /^on:\s*\n\s*workflow_dispatch:/m);
   assert.doesNotMatch(workflow, /^on:[\s\S]{0,120}?\bpush:/m);

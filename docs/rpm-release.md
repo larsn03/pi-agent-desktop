@@ -9,9 +9,9 @@ Nothing upstream is edited to get the package. Everything here is a new file, so
 
 | File | Role |
 | --- | --- |
-| `src-tauri/tauri.rpm.conf.json` | Tauri config overlay: rpm target, Fedora requires, no updater artifacts |
+| `src-tauri/tauri.rpm.conf.json` | Tauri config overlay: rpm target, Fedora requires, fork build number, no updater artifacts |
 | `.github/workflows/release-rpm.yml` | Builds the rpm and publishes it as a GitHub Release |
-| `scripts/rpm-release.test.mjs` | Keeps the overlay in step with upstream's Linux bundle settings |
+| `scripts/rpm-release.test.mjs` | Keeps the overlay in step with upstream's Linux bundle settings, and tag / file name / NEVRA in step with the build number |
 | `docs/rpm-release.md` | This note |
 
 `tauri.conf.json` and `tauri.linux.conf.json` stay byte-identical to upstream —
@@ -99,8 +99,9 @@ npx tauri build --target x86_64-unknown-linux-gnu --bundles rpm \
 
 Output: `src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/rpm/`.
 Tauri names the file after the product name, which contains a space
-(`Pi Agent-0.8.8-1.x86_64.rpm`); the workflow renames it to
-`pi-agent-<version>-1.x86_64.rpm`.
+(`Pi Agent-0.9.4-0.x86_64.rpm`); the workflow renames it to
+`pi-agent-<version>-<build>.x86_64.rpm`, where `<build>` is
+`bundle.linux.rpm.release` in the overlay.
 
 Checked on Fedora 45 against the published 0.8.9 asset: `rpm -qpi` reports
 `pi-agent 0.8.9-1`, License `MIT`, no signature; `rpm -qpR` lists each soname
@@ -123,41 +124,51 @@ package kept out of the system, e.g.
 Actions › **Publish RPM release** › Run workflow, on the commit that should ship.
 The job builds the rpm, verifies the payload (launcher, desktop entry, icons,
 packaged server, bundled Node, component manifest) and then creates or updates
-the `v<version>` release with:
+the `v<version>-<build>` release with:
 
 ```
-pi-agent-<version>-1.x86_64.rpm     the package
-pi-agent-latest.x86_64.rpm          same file, stable name for …/releases/latest/download/
-component-versions.json             the bundled pi / pi-web versions
+pi-agent-<version>-<build>.x86_64.rpm   the package
+pi-agent-latest.x86_64.rpm              same file, stable name for …/releases/latest/download/
+component-versions.json                 the bundled pi / pi-web versions
 ```
 
 The release notes are copied from the same tag in `UPSTREAM_REPOSITORY`
-(editable at the top of the workflow), so the fork's release carries the
-original author's changelog plus the install line.
+(editable at the top of the workflow) — his tag is the plain `v<version>`, so
+the workflow asks for that one and not for the suffixed tag this fork
+invented. The fork's release therefore carries the original author's changelog
+plus the install line.
 
 Version comes from `src-tauri/pi-agent-desktop-package.json`, like upstream.
+`<build>` comes from `bundle.linux.rpm.release` in the overlay and starts at
+**0**: it is the rpm Release number, the tag suffix (`v0.9.4-0`) and the file
+suffix in one value, which `scripts/rpm-release.test.mjs` enforces so the three
+cannot disagree. The app's own update check does not read this fork's tags at
+all (`lib/app-updates.ts` queries `abcwyc/pi-agent-desktop`), so the suffix
+can never make the running app think an update is waiting.
 
-### Republishing the same version
+### Reworking a version without a new upstream one
 
 A fork-only fix (a packaging or shell change that does not touch upstream's
-version) still has to ship as the same `0.8.8-1`: the version is the version the
-author released, and inventing `0.8.9` here would put this fork ahead of the
-upstream tag it will merge next. The workflow then re-uploads its assets over the
-existing `v<version>` release (`--clobber`), so move the tag to the new commit
-first, otherwise the release keeps pointing at the old build:
+version) must not invent `0.9.5`: the version is the version the author
+released, and a fork ahead of his tag breaks the next merge. It raises the build
+number instead — `bundle.linux.rpm.release` `0` → `1` in the overlay — and the
+workflow then publishes `v0.9.4-1` with `pi-agent-0.9.4-1.x86_64.rpm`:
 
 ```bash
-git tag -f "v$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version")"
-git push -f origin "v$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version')"
+v=$(node -p "require('./src-tauri/pi-agent-desktop-package.json').version")
+b=$(node -p "require('./src-tauri/tauri.rpm.conf.json').bundle.linux.rpm.release")
+git tag "v${v}-${b}" && git push origin "v${v}-${b}"
 ```
 
-Two consequences worth knowing. The workflow writes the release body only when
-the release does not exist yet, so a fork-only change is not announced — edit
-the body with `gh release edit v<version> --notes-file …`. And the installed
-NEVRA does not change, so `dnf install` on the same file says the package is
-already installed: an over-the-top update is
-`sudo dnf reinstall ./pi-agent-0.8.8-1.x86_64.rpm` (or `dnf upgrade
---refresh` once a higher version exists).
+That is the whole point of starting at 0: the rework is a higher rpm Release of
+the same version, so `dnf upgrade` moves `0.9.4-0` to `0.9.4-1` by itself. With
+the old scheme — a fork fix re-uploading the same `0.9.4-1` (`--clobber`) — the
+NEVRA did not change, `dnf install` answered "already installed", and the only
+way over was `dnf reinstall ./<file>.rpm`.
+
+One consequence stays: the workflow writes the release body only when the
+release does not exist yet, so a rework is not announced — edit the body with
+`gh release edit v<version>-<build> --notes-file …`.
 
 Upstream's `npm run release:verify` is skipped in this workflow on purpose: its
 last check demands a version *newer* than the latest release of
@@ -190,3 +201,8 @@ git push origin main
 Then run **Publish RPM release** again. If he adds a Linux resource,
 `scripts/rpm-release.test.mjs` fails until `src-tauri/tauri.rpm.conf.json`
 carries it too — that is the one place this fork has to follow him by hand.
+
+When the version in `src-tauri/pi-agent-desktop-package.json` moves (it changes
+only through his merge), set `bundle.linux.rpm.release` back to `0` so the new
+version starts a fresh build series and `v<version>-1` stays free for its
+rework.
