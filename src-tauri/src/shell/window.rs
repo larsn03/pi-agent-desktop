@@ -185,8 +185,7 @@ pub fn build_window(app: &tauri::AppHandle, app_url: Url) -> tauri::Result<Webvi
 /// page has to cooperate: only `.app-shell` is opaque, so the four corner
 /// pixels belong to the compositor. See `build_window`.
 #[cfg(target_os = "linux")]
-const ROUNDED_WINDOW_MARKER_SCRIPT: &str =
-    r#"(function(){try{document.documentElement.classList.add("native-rounded-window");}catch(e){}})();"#;
+const ROUNDED_WINDOW_MARKER_SCRIPT: &str = r#"(function(){try{document.documentElement.classList.add("native-rounded-window");}catch(e){}})();"#;
 
 const DESKTOP_MARKER_SCRIPT: &str =
     r#"(function(){try{document.documentElement.classList.add("native-desktop");}catch(e){}})();"#;
